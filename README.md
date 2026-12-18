@@ -1,6 +1,6 @@
 # Token Exporter
 
-A Prometheus exporter that watches Claude Code, Codex, CodeFuse Codex, and Antigravity CLI (`agy`) JSONL conversation files and exposes token usage metrics.
+A Prometheus exporter that watches local sessions from Claude Code, Codex, CodeFuse Codex, Antigravity CLI (`agy`), and DeepSeek Harness (`dsh`).
 
 ## Grafana Dashboard
 
@@ -9,17 +9,14 @@ A Prometheus exporter that watches Claude Code, Codex, CodeFuse Codex, and Antig
 Import `grafana/dashboards/token-stats.json` or use the included provisioning. The dashboard includes:
 
 - **All Agents** — combined summary stats and per-agent timeseries
-- **Per-Agent Groups** — auto-generated sections for each agent (cc, codex, antcodex, agy) with:
-  - Summary stats: total, input, output, cache tokens, cache hit rate
-  - Token Usage chart — stacked timeseries of input/output/cache read/cache creation
-  - Cache Hit Rate chart — `cache_read / (cache_read + input)` over time
+- **DeepSeek Harness (dsh)** — expand this row to see token usage and cache hit rate by model, tokens by project, and estimated cost by model
 - Filterable by **source**
 
 ## Features
 
 - Tracks input, output, cache creation, and cache read tokens per agent and model
 - Tracks cost in USD
-- Supports multiple agents: Claude Code, Codex, CodeFuse Codex, Antigravity CLI (`agy`)
+- Supports Claude Code, Codex, CodeFuse Codex, Antigravity CLI (`agy`), and DeepSeek Harness (`dsh`)
 - Configurable source label for multi-machine setups
 - Persists watcher state to avoid double-counting JSONL history after restarts
 - Grafana dashboard included
@@ -39,6 +36,7 @@ docker run -d \
   -v ~/.codefuse:/root/.codefuse:ro \
   -v ~/.codex:/root/.codex:ro \
   -v ~/.gemini/antigravity-cli:/root/.gemini/antigravity-cli:ro \
+  -v ~/.dsh/sessions:/root/.dsh/sessions:ro \
   -v ~/.token-exporter:/root/.token-exporter \
   -e SOURCE=devhome \
   xavierniu/token-exporter:latest
@@ -54,6 +52,7 @@ docker run -d \
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Comma-separated Claude Code config directories using `projects/` subdirs. AntCC directories (`~/.codefuse/engine/cc`) are no longer supported and are skipped with a warning |
 | `CODEX_CONFIG_DIR` | `~/.codex,~/.codefuse/engine/codex` | Comma-separated Codex/CodeFuse Codex config directories using `sessions/` subdirs |
 | `AGY_CONFIG_DIR` | `~/.gemini/antigravity-cli` | Comma-separated Antigravity CLI (`agy`) config directories using `brain/` subdirs |
+| `DSH_CONFIG_DIR` | `$DSH_HOME` or `~/.dsh` | Comma-separated DeepSeek Harness home directories containing `sessions/`. Set to an empty string to disable collection. |
 | `DAYS_BACK` | `7` | Days of history to scan on startup |
 | `SOURCE` | `""` | Source label for multi-machine setups |
 | `STATE_FILE` | `~/.token-exporter/state.json` (`/root/.token-exporter/state.json` in Docker, since the container runs as root) | JSON state file for processed offsets, dedup keys, and cumulative counters. Mount this directory to a host volume or counters/dedup state are lost on container recreation. |
@@ -61,11 +60,33 @@ docker run -d \
 | `PRICING_CACHE` | `~/.token-exporter/pricing-cache.json` | Cached pricing map; official-source caches use sibling files such as `pricing-cache-zai.json` |
 | `PRICING_TTL_SECS` | `3600` | Seconds before refreshing the LiteLLM pricing cache |
 
+## DeepSeek Harness
+
+For a source checkout, run `python -m pip install -r requirements.txt` to include
+Zstandard support. For Docker, rebuild the image and mount just the sessions
+directory as shown above. For a custom DSH storage root, mount that directory
+at `/root/.dsh/sessions`. The exporter needs no DSH CLI or API key.
+
+The collector reads plain and Zstandard-compressed JSONL, including versioned
+logs, and the SQLite event store at `sessions/.segments/sessions.sqlite`
+(schema v2 or v3). It selects the newest log generation for each session,
+preferring plain JSONL on ties. Imported SQLite sessions take precedence over
+their retained logs. Forks contribute only their own calls.
+
+DSH reports uncached input separately from cache reads. Cache writes map to
+cache creation. Repeated usage for one step counts once, explicit retries count
+separately, and compaction calls count when they report usage. This can make
+exported totals higher than DSH's assistant-only token meter. Projects use the
+session header's `cwd` basename, falling back to `unknown`.
+
+After a model call and the next scan, check
+`codeagent_input_tokens_total{agent="dsh"}` in Prometheus.
+
 ## Pricing
 
 Claude Code (`cc`) records are read through `ccusage claude daily`, with costs
 computed from the shared pricing map (falling back to ccusage's offline snapshot
-for unknown models). Codex, CodeFuse Codex, and Antigravity CLI (`agy`)
+for unknown models). Codex, CodeFuse Codex, Antigravity CLI (`agy`), and DeepSeek Harness (`dsh`)
 are parsed directly by this exporter, so their costs come from the
 shared pricing map plus any `PRICING_FILE` overrides. The shared map is built
 from LiteLLM plus official provider sources where available. GLM text model

@@ -361,6 +361,184 @@
         },
         "overrides": []
       }
+    },
+    {
+      "title": "DeepSeek Harness (dsh)",
+      "type": "row",
+      "collapsed": true,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 30 },
+      "panels": [
+        {
+          "title": "Token Usage",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 31 },
+          "options": {
+            "tooltip": { "mode": "multi", "sort": "desc" },
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true, "hideZero": true, "hideEmpty": true, "maxHeight": 32 }
+          },
+          "targets": [
+            {
+              "expr": "clamp_min(sum by (model) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0)",
+              "legendFormat": "input-{{model}}",
+              "interval": "${usage_bucket}",
+              "refId": "A"
+            },
+            {
+              "expr": "clamp_min(sum by (model) (last_over_time(codeagent_output_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_output_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0)",
+              "legendFormat": "output-{{model}}",
+              "interval": "${usage_bucket}",
+              "refId": "B"
+            },
+            {
+              "expr": "clamp_min(sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0)",
+              "legendFormat": "cache-read-{{model}}",
+              "interval": "${usage_bucket}",
+              "refId": "C"
+            },
+            {
+              "expr": "clamp_min(sum by (model) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0)",
+              "legendFormat": "cache-creation-{{model}}",
+              "interval": "${usage_bucket}",
+              "refId": "D"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "palette-classic" },
+              "custom": {
+                "axisLabel": "Tokens",
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 1,
+                "showPoints": "never",
+                "spanNulls": false,
+                "stacking": { "group": "A", "mode": "normal" }
+              },
+              "min": 0,
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "title": "Cache Hit Rate",
+          "type": "timeseries",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 31 },
+          "options": {
+            "tooltip": { "mode": "multi", "sort": "desc" },
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true, "hideZero": true, "hideEmpty": true }
+          },
+          "targets": [
+            {
+              "expr": "(clamp_min(sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0) or 0 * sum by (model) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) / clamp_min((clamp_min(sum by (model) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0) or 0 * sum by (model) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) + (clamp_min(sum by (model) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0) or 0 * sum by (model) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) + (clamp_min(sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0) or 0 * sum by (model) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})), 1) * clamp_max(floor((clamp_min(sum by (model) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0) or 0 * sum by (model) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) + (clamp_min(sum by (model) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0) or 0 * sum by (model) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) + (clamp_min(sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}])) - sum by (model) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[${usage_bucket}] offset ${usage_bucket})), 0) or 0 * sum by (model) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"}))), 1)",
+              "legendFormat": "{{model}}",
+              "interval": "${usage_bucket}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "palette-classic" },
+              "custom": {
+                "axisLabel": "Hit Rate",
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "gradientMode": "none",
+                "lineInterpolation": "stepAfter",
+                "lineWidth": 1,
+                "showPoints": "never",
+                "spanNulls": false,
+                "stacking": { "mode": "none" }
+              },
+              "min": 0,
+              "max": 1,
+              "unit": "percentunit",
+              "noValue": "0",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green" },
+                  { "color": "yellow", "value": 0.3 },
+                  { "color": "green", "value": 0.6 }
+                ]
+              }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "title": "Tokens by Project",
+          "type": "bargauge",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 39 },
+          "options": {
+            "displayMode": "basic",
+            "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "maxVizHeight": 30,
+            "minVizHeight": 30,
+            "minVizWidth": 8,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "showUnfilled": false,
+            "sizing": "manual",
+            "valueMode": "color"
+          },
+          "targets": [
+            {
+              "expr": "sort_desc((clamp_min((sum by (project) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range])) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) - (sum by (project) (last_over_time(codeagent_input_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range] offset $__range)) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})), 0) + clamp_min((sum by (project) (last_over_time(codeagent_output_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range])) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) - (sum by (project) (last_over_time(codeagent_output_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range] offset $__range)) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})), 0) + clamp_min((sum by (project) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range])) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) - (sum by (project) (last_over_time(codeagent_cache_read_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range] offset $__range)) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})), 0) + clamp_min((sum by (project) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range])) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})) - (sum by (project) (last_over_time(codeagent_cache_creation_tokens_total{source=\"$source\", agent=\"dsh\"}[$__range] offset $__range)) or 0 * sum by (project) ({__name__=~\"codeagent_(input|output|cache_read|cache_creation)_tokens_total\", source=\"$source\", agent=\"dsh\"})), 0)) > 0)",
+              "instant": true,
+              "legendFormat": "{{project}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "palette-classic" },
+              "min": 0,
+              "unit": "short",
+              "decimals": 2
+            },
+            "overrides": []
+          }
+        },
+        {
+          "title": "Cost by Model",
+          "type": "bargauge",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 39 },
+          "options": {
+            "displayMode": "basic",
+            "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "maxVizHeight": 30,
+            "minVizHeight": 30,
+            "minVizWidth": 8,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "showUnfilled": false,
+            "sizing": "manual",
+            "valueMode": "color"
+          },
+          "targets": [
+            {
+              "expr": "sort_desc(clamp_min((sum by (model) (last_over_time(codeagent_cost_usd_total{source=\"$source\", agent=\"dsh\"}[$__range])) or 0 * sum by (model) (codeagent_cost_usd_total{source=\"$source\", agent=\"dsh\"})) - (sum by (model) (last_over_time(codeagent_cost_usd_total{source=\"$source\", agent=\"dsh\"}[$__range] offset $__range)) or 0 * sum by (model) (codeagent_cost_usd_total{source=\"$source\", agent=\"dsh\"})), 0) > 0)",
+              "instant": true,
+              "legendFormat": "{{model}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "palette-classic" },
+              "min": 0,
+              "unit": "currencyUSD",
+              "decimals": 4
+            },
+            "overrides": []
+          }
+        }
+      ]
     }
   ],
   "schemaVersion": 39,
@@ -447,5 +625,5 @@
   "timezone": "",
   "title": "Code Agent Token Stats",
   "uid": "token-stats",
-  "version": 1
+  "version": 2
 }

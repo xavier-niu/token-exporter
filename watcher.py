@@ -7,11 +7,13 @@ import sqlite3
 import stat
 import subprocess
 import tempfile
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import dsh
 import pricing
 from projects import (
     ClaudeProjectResolver, PROJECT_NAME_FORMAT, check_project_name_format,
@@ -1153,7 +1155,7 @@ def _emit_conversation_deltas(
                     delta["cache_read_tokens"],
                     delta["output_tokens"],
                     delta["cache_creation_tokens"],
-                    effort_suffixes=True,
+                    effort_suffixes=(agent == "agy"),
                 ) if pricing_rates else 0.0
 
                 cursor = last_totals.setdefault((agent, project, model, date_str, conv_id), {})
@@ -1256,3 +1258,97 @@ class AgyCollector(_BaseCollector):
             pricing_rates=self.pricing_rates,
         )
         self._finish_scan(persist, total_records)
+
+
+def _sqlite_signature(path: str) -> dict:
+    return {
+        path + suffix: _optional_signature(path + suffix)
+        for suffix in ("", *_SQLITE_JOURNAL_SUFFIXES)
+    }
+
+
+class DshCollector(_BaseCollector):
+    """Collect DeepSeek Harness calls once per session across storage migrations."""
+
+    AGENT = "dsh"
+
+    def __init__(self, dsh_dirs: list[str], days_back=7, on_record=None, state_file="",
+                 timezone_name="UTC", pricing_rates=None):
+        super().__init__(
+            dsh_dirs, days_back, on_record, state_file, timezone_name, pricing_rates
+        )
+        self._file_caches: dict[str, dict[str, _FileCacheEntry]] = {}
+        self._session_caches: dict[str, dict] = {}
+
+    def _database(self, path: str, since: str, tz: ZoneInfo) -> dict:
+        cache = self._session_caches.setdefault(path, {})
+        before = _sqlite_signature(path)
+        previous = self._root_scans.get(path)
+        if before[path] is None:
+            raise FileNotFoundError(path)
+        if not previous or not previous.signature[path] or previous.signature[path][:2] != before[path][:2]:
+            cache.clear()
+        uri = Path(path).absolute().as_uri() + "?mode=ro"
+        if before[path + "-wal"] and os.path.isfile(path + "-shm"):
+            # A live DSH already owns the WAL sidecars. Use a single read
+            # transaction so session counts and events share one snapshot.
+            with closing(sqlite3.connect(uri, uri=True)) as conn:
+                conn.execute("BEGIN")
+                return dsh.read_sqlite(conn, since, tz, cache)
+        if not before[path + "-wal"] and not before[path + "-journal"]:
+            # Don't let SQLite create sidecars beside an idle database.
+            with closing(sqlite3.connect(uri + "&immutable=1", uri=True)) as conn:
+                result = dsh.read_sqlite(conn, since, tz, cache)
+            if _sqlite_signature(path) == before:
+                return result
+            cache.clear()
+            raise OSError("database changed during read")
+
+        # Recover a journal or a WAL missing its shared memory only in a copy.
+        with tempfile.TemporaryDirectory(prefix="dsh-sessions-") as tmp:
+            copy = os.path.join(tmp, "sessions.sqlite")
+            _copy_sqlite_files(path, copy)
+            with closing(sqlite3.connect(copy)) as conn:
+                return dsh.read_sqlite(conn, since, tz, cache)
+
+    def scan_history(self, persist=True):
+        since = self._scan_since().isoformat()
+        tz = ZoneInfo(self.timezone_name)
+        conversations = {}
+        projects = {}
+        for home in dict.fromkeys(self.dirs):
+            root = Path(home) / "sessions"
+            if not root.is_dir():
+                continue
+            logs = _scan_cached_files(
+                _with_signatures(dsh.session_logs(root)),
+                self._file_caches.setdefault(home, {}),
+                since,
+                lambda path: dsh.read_log(path, since, tz),
+            )
+            for (session, project), dates in logs.items():
+                conversations[session] = dates
+                projects[session] = project
+
+            # SQLite imports leave the old JSONL files in place. Only replace
+            # sessions present in the database, as imports happen on first open.
+            db = str(root / ".segments" / "sessions.sqlite")
+            if not os.path.isfile(db):
+                continue
+            try:
+                imported = self._scan_root(
+                    db, db, (since,), lambda: self._database(db, since, tz),
+                    fingerprint=_sqlite_signature,
+                )
+            except (OSError, sqlite3.Error) as exc:
+                logger.warning("Cannot read DSH database %s: %s", db, exc)
+                continue
+            for (session, project), dates in imported.items():
+                conversations[session] = dates
+                projects[session] = project
+
+        records = _emit_conversation_deltas(
+            conversations, projects, self.AGENT, self.on_record, self._last_totals,
+            pricing_rates=self.pricing_rates,
+        )
+        self._finish_scan(persist, records)

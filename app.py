@@ -14,7 +14,7 @@ from prometheus_client.exposition import ThreadingWSGIServer
 import pricing
 from config import load_config, state_file_for
 from metrics import load_state, record_usage, restore_state, save_state, set_source
-from watcher import AgyCollector, CcusageCollector, CodexCollector
+from watcher import AgyCollector, CcusageCollector, CodexCollector, DshCollector
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger("token-stats")
@@ -193,7 +193,7 @@ def _bootstrap_from_last_totals(last_totals_files: list[str], source: str) -> di
             continue
         for key_str, values in data.get("last_totals", {}).items():
             parts = tuple(key_str.split("\x00"))
-            # agy keys add a conversation id, summed away here.
+            # agy and dsh keys add a conversation id, summed away here.
             if len(parts) not in (4, 5):
                 continue
             agent, project, model, date_str = parts[:4]
@@ -265,10 +265,11 @@ def main():
     cc_state = state_file_for(config["state_file"], "ccusage")
     codex_state = state_file_for(config["state_file"], "codex")
     agy_state = state_file_for(config["state_file"], "agy")
+    dsh_state = state_file_for(config["state_file"], "dsh")
     counter_state_file = state_file_for(config["state_file"], "counters")
 
     if counter_state_file:
-        last_totals_files = [p for p in (cc_state, codex_state, agy_state) if p]
+        last_totals_files = [p for p in (cc_state, codex_state, agy_state, dsh_state) if p]
         state = load_state(counter_state_file)
         bootstrap = _bootstrap_from_last_totals(last_totals_files, config["source"])
         if state:
@@ -324,6 +325,18 @@ def main():
         )
         _initial_scan(agy_collector, "Antigravity CLI")
         collectors.append(agy_collector)
+
+    if config["dsh_dirs"]:
+        dsh_collector = DshCollector(
+            dsh_dirs=config["dsh_dirs"],
+            days_back=config["days_back"],
+            on_record=record_usage,
+            state_file=dsh_state,
+            timezone_name=config["timezone"],
+            pricing_rates=pricing_rates,
+        )
+        _initial_scan(dsh_collector, "DeepSeek Harness")
+        collectors.append(dsh_collector)
 
     if counter_state_file:
         save_state(counter_state_file)

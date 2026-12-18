@@ -26,6 +26,9 @@ def load_config():
     agy_dirs = os.environ.get("AGY_CONFIG_DIR", default_agy_paths)
     agy_paths = [os.path.expanduser(p.strip()) for p in agy_dirs.split(",") if p.strip()]
 
+    dsh_dirs = os.environ.get("DSH_CONFIG_DIR", os.environ.get("DSH_HOME") or "~/.dsh")
+    dsh_paths = [os.path.expanduser(p.strip()) for p in dsh_dirs.split(",") if p.strip()]
+
     watch_interval = int(os.environ.get("WATCH_INTERVAL", "60"))
     # Persisting more often than we scan is pointless (state only changes on a
     # scan) and a non-positive value would fsync every cycle; floor at the scan
@@ -39,6 +42,7 @@ def load_config():
         "claude_dirs": claude_paths,
         "codex_dirs": codex_paths,
         "agy_dirs": agy_paths,
+        "dsh_dirs": dsh_paths,
         "days_back": int(os.environ.get("DAYS_BACK", "7")),
         "source": os.environ.get("SOURCE", ""),
         "state_file": os.path.expanduser(os.environ.get("STATE_FILE", "~/.token-exporter/state.json")),
